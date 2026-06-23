@@ -1,0 +1,20 @@
+# Node-стек рендера BPMN (ставится через npm install)
+scripts/node/node_modules/
+scripts/node/package-lock.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# сгенерированные артефакты схем
+out/
+*.bpmn
+*.svg
+*.drawio
+# превью в assets/ — отслеживаем
+*.png
+!assets/*.png
+
+# OS
+.DS_Store
