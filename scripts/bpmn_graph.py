@@ -180,7 +180,8 @@ def build_graph(tables):
         if not lid:
             continue
         lanes[lid] = {"id": lid, "name": _col(r, "роль", "name", "ответственный", "имя"),
-                      "pool": _col(r, "pool_id"), "parent": _col(r, "родитель", "parent")}
+                      "pool": _col(r, "pool_id"), "parent": _col(r, "родитель", "parent"),
+                      "kind": _col(r, "тип дорожки", "вид дорожки", "kind").lower()}
 
     nodes = {}
     order = []
@@ -228,7 +229,7 @@ def build_graph(tables):
             lid = nodes[nid]["lane"] or "L_default"
             nodes[nid]["lane"] = lid
             if lid not in lanes:
-                lanes[lid] = {"id": lid, "name": lid, "pool": main, "parent": ""}
+                lanes[lid] = {"id": lid, "name": lid, "pool": main, "parent": "", "kind": ""}
     # привязать дорожки к пулам
     main_pool = next((p for p in pools if not pools[p]["blackbox"]), list(pools)[0])
     for lid, ln in lanes.items():
@@ -237,10 +238,11 @@ def build_graph(tables):
         pools.setdefault(ln["pool"], {"id": ln["pool"], "name": ln["pool"], "kind": "internal",
                                       "blackbox": False, "lanes": []})
         pools[ln["pool"]]["lanes"].append(lid)
-    # пул узла = пул его дорожки
+    # пул узла = пул его дорожки; вид дорожки (system/…) запоминаем на узле для infer_tags
     for nid in order:
         lid = nodes[nid]["lane"]
         nodes[nid]["pool"] = lanes[lid]["pool"] if lid in lanes else main_pool
+        nodes[nid]["lane_kind"] = lanes[lid].get("kind", "") if lid in lanes else ""
     return pools, lanes, nodes, order, flows, msgflows
 
 
@@ -265,13 +267,13 @@ def infer_tags(nodes):
         elif t == "task":
             if st in TASK_TAGS and st:
                 n["tag"] = TASK_TAGS[st]
-            else:  # auto-вывод по полям
-                if n["system"] and not n["subtype"]:
-                    n["tag"] = "userTask"
-                elif not n["system"]:
-                    n["tag"] = "manualTask"
+            else:  # auto-вывод по полям (подтип пуст)
+                if n.get("lane_kind") == "system":
+                    n["tag"] = "serviceTask"   # системная дорожка → действие системы без человека
+                elif n["system"]:
+                    n["tag"] = "userTask"       # человек + система (ручной ввод)
                 else:
-                    n["tag"] = "task"
+                    n["tag"] = "manualTask"     # человек без системы
         else:
             raise BpmnError("узел %s: неизвестный «Тип узла» = «%s»" % (n["id"], t))
         n["is_gateway"] = (t == "gateway")
@@ -338,11 +340,17 @@ def build_data(nodes, order):
             val = (n.get(field) or "").strip()
             if not val:
                 continue
+            # опц. маркер инструмента-«дома» артефакта (теневое ИТ): "Реестр @Excel", "Письмо @Почта"
+            home = ""
+            m = re.search(r"(?:^|\s)@\s*([^@]+?)\s*$", val)
+            if m:
+                home = m.group(1).strip()
+                val = val[:m.start()].strip()
             kind = "store" if val.lower().startswith(("ds:", "система:", "бд:")) else "object"
             name = re.sub(r"^(DS:|DOC:|Система:|БД:)\s*", "", val, flags=re.I).strip()
             data.append({"id": "Data_%s_%s" % (nid, direction), "ref": "DataRef_%s_%s" % (nid, direction),
                          "assoc": "Assoc_%s_%s" % (nid, direction), "prop": "Prop_%s_%s" % (nid, direction),
-                         "task": nid, "dir": direction, "kind": kind, "name": name})
+                         "task": nid, "dir": direction, "kind": kind, "name": name, "home": home})
     return data
 
 
@@ -573,7 +581,8 @@ def layout(pools, lanes, nodes, order, flows, msgflows, data=None):
 
         groups, okeys = {}, []
         for d in data:
-            key = (nodes[d["task"]]["pool"], _art_sys(d))
+            # дорожка артефакта — по «дому» инструмента (теневое ИТ), иначе по системе действия
+            key = (nodes[d["task"]]["pool"], d.get("home") or _art_sys(d))
             if key not in groups:
                 groups[key] = []
                 okeys.append(key)

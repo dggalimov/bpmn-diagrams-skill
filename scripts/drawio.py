@@ -39,6 +39,11 @@ ASSOC_STYLE = ("edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;dashed=1;endArrow
 POOL_STYLE = ("swimlane;html=1;horizontal=0;startSize=22;fillColor=none;strokeColor=#595959;"
               "fontColor=#595959;fontStyle=1;")
 LANE_STYLE = "swimlane;html=1;horizontal=0;startSize=22;fillColor=none;strokeColor=#B0B0B0;fontColor=#595959;"
+# дорожка системных ролей (Тип дорожки: system) — серая полоса под цвет сервисной задачи
+SYSLANE_STYLE = ("swimlane;html=1;horizontal=0;startSize=22;fillColor=#EEF1F3;strokeColor=#B0B0B0;"
+                 "fontColor=#595959;")
+# теневое ИТ (Excel/Word/почта/мессенджеры) — тёплый янтарный оттенок объекта (отличие от системного)
+SHADOW_FILL = "#FBF3E2"
 ARTLANE_STYLE = ("swimlane;html=1;horizontal=0;startSize=22;fillColor=#F7F7F7;strokeColor=#B0B0B0;"
                  "fontColor=#595959;fontStyle=2;")
 # у объектов-артефактов подпись — ПОД фигурой
@@ -164,12 +169,13 @@ def _build_cells(pools, lanes, nodes, order, flows, msgflows, data, idp=""):
             continue
         x, y, w, h = p["bounds"]
         cells.append(_vertex(idp + pid, p["name"], POOL_STYLE, x, y, w, h))
-    # дорожки-роли
+    # дорожки-роли (системная — отдельным стилем-полосой)
     for lid, ln in lanes.items():
         if "bounds" not in ln:
             continue
         x, y, w, h = ln["bounds"]
-        cells.append(_vertex(idp + lid, ln["name"], LANE_STYLE, x, y, w, h))
+        style = SYSLANE_STYLE if ln.get("kind") == "system" else LANE_STYLE
+        cells.append(_vertex(idp + lid, ln["name"], style, x, y, w, h))
     # дорожки-артефакты (объекты системы), названные по системе действия
     for pid, p in pools.items():
         for k, (sysname, bounds) in enumerate(p.get("artifact_lanes", [])):
@@ -178,9 +184,11 @@ def _build_cells(pools, lanes, nodes, order, flows, msgflows, data, idp=""):
     # узлы (поверх дорожек) — с BPMN-маркерами типов
     for nid in order:
         cells.extend(_node_cells(nodes[nid], idp))
-    # объекты системы (документ/хранилище)
+    # объекты системы (документ/хранилище); теневое ИТ (@дом) — янтарным оттенком
     for d in data:
         style = DATASTORE_STYLE if d["kind"] == "store" else DATAOBJ_STYLE
+        if d.get("home"):
+            style = style.replace("fillColor=#FFFFFF", "fillColor=%s" % SHADOW_FILL)
         cells.append(_vertex(idp + d["ref"], d["name"], style, d["x"], d["y"], d["w"], d["h"]))
     # рёбра — только привязка к элементам (source/target), draw.io роутит ортогонально сам
     for f in flows:
